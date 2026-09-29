@@ -9,12 +9,11 @@ import time
 import logging
 import getpass
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Tuple, Any
 from pathlib import Path
 from http import HTTPStatus
 from P4 import P4, P4Exception
 from src.logger import setup_logger
-
 ROOT_DIR: str = os.path.dirname(os.path.realpath(__file__))
 PRESET_DIR: str = os.path.join(ROOT_DIR, "presets")
 
@@ -24,13 +23,17 @@ PRESET_DIR: str = os.path.join(ROOT_DIR, "presets")
 class PresetConfig:
     """Handle preset configuration loading and management."""
 
-    def __init__(self, preset_root: str, log: Optional[logging.Logger] = None) -> None:
+    def __init__(self, preset_name:str, preset_root: str, log: Optional[logging.Logger] = None) -> None:
+        self.preset_name = preset_name
         self.preset_root = preset_root
         self.config_path = os.path.join(preset_root, "config.json")
         self.p4config_path = os.path.join(preset_root, ".p4config")
         self.config: Dict[str, Any] = {}
         self.log = log or logging.getLogger(__name__)
         self.log.debug(f"PresetConfig initialized for: {preset_root}")
+
+        
+
 
     def load(self) -> None:
         """Load configuration from config.json."""
@@ -176,6 +179,162 @@ P4CLIENT="p4client"
         except IOError as e:
             self.log.error(f"Failed to write {self.p4config_path}: {e}")
             raise IOError(f"Failed to write {self.p4config_path}: {e}")
+
+    ###########################
+    ## Validate Preset logic ##
+    ###########################
+    def validate_preset(self) -> Tuple[bool, List[str]]:
+        """
+        Validate a preset against all test rules.
+
+        Returns:
+            Tuple of (is_valid, error_messages)
+        """
+        errors = []
+
+        # Rule 1: config.json exists
+        if not self._check_config_exists():
+            errors.append(f"Missing config.json in {self.preset_name}")
+            return False, errors
+
+        # Rule 2: valid JSON syntax
+        if not self._check_valid_json():
+            errors.append(f"Invalid JSON in {self.preset_name}/config.json")
+            return False, errors
+
+        # Rule 3: required fields exist
+        field_errors = self._check_required_fields()
+        if field_errors:
+            errors.extend(field_errors)
+
+        # Rule 4: output directory is valid
+        output_errors = self._check_output_directory()
+        if output_errors:
+            errors.extend(output_errors)
+
+        # Rule 5: webhook URL is valid
+        webhook_errors = self._check_webhook_url()
+        if webhook_errors:
+            errors.extend(webhook_errors)
+
+        # Rule 6: user fields exist
+        user_errors = self._check_user_fields()
+        if user_errors:
+            errors.extend(user_errors)
+
+        return len(errors) == 0, errors
+
+    def _check_config_exists(self) -> bool:
+        """Check that config.json exists."""
+        return os.path.exists(self.config_path)
+
+    def _check_valid_json(self) -> bool:
+        """Check that config.json has valid JSON syntax."""
+        try:
+            with open(self.config_path, 'r', encoding='utf-8') as f:
+                json.load(f)
+            return True
+        except (json.JSONDecodeError, IOError):
+            return False
+
+    def _check_required_fields(self) -> List[str]:
+        """Check that all required fields exist in config."""
+        errors = []
+        try:
+            self.load()
+
+            # Check output root
+            try:
+                self.get_output_root()
+            except (KeyError, IndexError):
+                errors.append(f"{self.preset_name}: Missing or invalid 'misc.OutputLogAndReport'")
+
+            # Check webhook
+            try:
+                self.get_webhook()
+            except (KeyError, IndexError):
+                errors.append(f"{self.preset_name}: Missing or invalid 'misc.Webhook'")
+
+            # Check accounts
+            try:
+                accounts = self.get_accounts()
+                if not accounts:
+                    errors.append(f"{self.preset_name}: No accounts found in 'info' array")
+            except (KeyError, TypeError):
+                errors.append(f"{self.preset_name}: Invalid 'info' section")
+
+            # Check workspaces
+            try:
+                self.get_workspaces()
+            except (KeyError, TypeError):
+                errors.append(f"{self.preset_name}: Missing 'WorkSpace' field in info entries")
+
+            # Check departments
+            try:
+                self.get_departments()
+            except (KeyError, TypeError):
+                errors.append(f"{self.preset_name}: Missing 'Department' field in info entries")
+
+        except Exception as e:
+            errors.append(f"{self.preset_name}: Unexpected error: {e}")
+
+        return errors
+
+    def _check_output_directory(self) -> List[str]:
+        """Check that output directory path is valid."""
+        errors = []
+        try:
+            self.load()
+            output_root = self.get_output_root()
+
+            # Check for placeholder
+            if output_root == "Output address to store logs and report":
+                errors.append(f"{self.preset_name}: OutputLogAndReport is still a placeholder")
+            # Check for absolute path
+            elif not os.path.isabs(output_root) and not output_root.startswith('/'):
+                errors.append(f"{self.preset_name}: OutputLogAndReport is not absolute: {output_root}")
+
+        except Exception as e:
+            errors.append(f"{self.preset_name}: Output directory check failed: {e}")
+
+        return errors
+
+    def _check_webhook_url(self) -> List[str]:
+        """Check that webhook URL is valid format."""
+        errors = []
+        try:
+            self.load()
+            webhook = self.get_webhook()
+
+            # Check for placeholder
+            if webhook == "Microsoft Teams Workflow incoming webhook":
+                errors.append(f"{self.preset_name}: Webhook is still a placeholder")
+            # Check for valid URL format
+            elif not (webhook.startswith('http://') or webhook.startswith('https://')):
+                errors.append(f"{self.preset_name}: Webhook is not valid URL format: {webhook}")
+
+        except Exception as e:
+            errors.append(f"{self.preset_name}: Webhook check failed: {e}")
+
+        return errors
+
+    def _check_user_fields(self) -> List[str]:
+        """Check that all user entries have required fields."""
+        errors = []
+        try:
+            with open(self.config_path, 'r', encoding='utf-8') as f:
+                config = json.load(f)
+
+            for idx, user in enumerate(config.get('info', [])):
+                if 'Email' not in user:
+                    errors.append(f"{self.preset_name}: User {idx} missing 'Email' field")
+                if 'AccountName' not in user:
+                    errors.append(f"{self.preset_name}: User {idx} missing 'AccountName' field")
+
+        except Exception as e:
+            errors.append(f"{self.preset_name}: User field check failed: {e}")
+
+        return errors
 
 
 class P4Manager:
@@ -487,16 +646,22 @@ class Model:
         self.name = name
         self.preset_root = os.path.join(PRESET_DIR, name)
 
+        # Setup temp logger
+        self.log = setup_logger(self.name, self.preset_root)
         # Ensure preset directory exists
         if not os.path.exists(self.preset_root):
             os.makedirs(self.preset_root, exist_ok=True)
 
             # Create template config
-            config = PresetConfig(self.preset_root)
+            config = PresetConfig(preset_name=self.name,
+                                  preset_root= self.preset_root,
+                                  log=self.log)
             config.create_template()
 
         # Load configuration
-        self.config = PresetConfig(self.preset_root)
+        self.config = PresetConfig(preset_name= self.name,
+                                   preset_root= self.preset_root,
+                                   log=self.log)
         try:
             self.config.load()
         except (FileNotFoundError, ValueError, KeyError) as e:
@@ -683,6 +848,18 @@ class Model:
         self.log.info(f"Timestamp: {self.get_time()}")
 
         try:
+            # Initialize Preset config
+            self.log.info(f"\n📋 Step 0: Initializing Preset config...")
+
+            is_valid, errors = self.config.validate_preset()
+            if not is_valid:
+                self.log.error(f"❌ Preset validation failed for '{self.name}':")
+                for error in errors:
+                    self.log.error(f"   - {error}")
+                sys.exit(1)
+
+            self.log.info(f"✅ Preset validation passed for '{self.name}'")
+
             # Initialize P4
             self.log.info(f"\n📋 Step 1: Initializing P4 connection...")
             if not self.p4_manager.initialize(self.name):
@@ -715,8 +892,7 @@ class Model:
             self.p4_manager.disconnect()
 
 
-    @staticmethod
-    def schedule(preset_name: str, *trigger_times: str) -> None:
+    def schedule(self,*trigger_times: str) -> None:
         """
         Run preset on a schedule at specified times.
 
@@ -728,7 +904,7 @@ class Model:
             Model.schedule("RPT", "18:30")  # Runs daily at 6:30 PM
         """
         logger = logging.getLogger(__name__)
-        logger.info(f"Starting scheduler for preset '{preset_name}' at times: {', '.join(trigger_times)}")
+        logger.info(f"Starting scheduler for preset '{self.name}' at times: {', '.join(trigger_times)}")
 
         while True:
             try:
@@ -738,7 +914,7 @@ class Model:
                     if current_time == trigger_time:
                         logger.info(f"⏰ Trigger time '{trigger_time}' reached, starting job")
                         try:
-                            model = Model(preset_name)
+                            model = Model(self.name)
                             model.run()
                         except Exception as e:
                             logger.error(f"❌ Job failed: {e}", exc_info=True)

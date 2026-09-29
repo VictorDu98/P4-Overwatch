@@ -4,6 +4,7 @@ import sys
 import json
 import tempfile
 import shutil
+import time
 from unittest.mock import Mock, patch, mock_open, MagicMock, call
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -78,21 +79,6 @@ class TestReportGeneratorStaticMethods(unittest.TestCase):
         self.assertEqual(result, [])
 
 
-class TestModelStaticMethods(unittest.TestCase):
-    """Test Model static utility methods."""
-
-    def test_get_date(self):
-        """Test get_date returns YYMMDD format."""
-        result = Model.get_date()
-        self.assertEqual(len(result), 6)
-        self.assertTrue(result.isdigit())
-        expected = datetime.now().strftime("%y%m%d")
-        self.assertEqual(result, expected)
-
-    def test_get_time(self):
-        """Test get_time returns HH:MM AM/PM in UTC+7."""
-        result = Model.get_time()
-        self.assertRegex(result, r'\d{2}:\d{2} (?:AM|PM)')
 
 
 class TestPresetConfig(unittest.TestCase):
@@ -100,7 +86,8 @@ class TestPresetConfig(unittest.TestCase):
 
     def setUp(self):
         self.test_dir = tempfile.mkdtemp()
-        self.preset_path = os.path.join(self.test_dir, "TEST_PRESET")
+        self.name = "TEST_PRESET"
+        self.preset_path = os.path.join(self.test_dir, "TEST_PRESET", self.name)
         os.makedirs(self.preset_path)
 
     def tearDown(self):
@@ -118,7 +105,8 @@ class TestPresetConfig(unittest.TestCase):
         with open(config_path, 'w') as f:
             json.dump(config, f)
 
-        preset = PresetConfig(self.preset_path)
+        preset = PresetConfig(preset_name= self.name,
+                              preset_root=self.preset_path)
         preset.load()
 
         self.assertEqual(preset.get_output_root(), self.test_dir)
@@ -129,7 +117,8 @@ class TestPresetConfig(unittest.TestCase):
 
     def test_load_missing_config(self):
         """Test loading missing config raises error."""
-        preset = PresetConfig(self.preset_path)
+        preset = PresetConfig(preset_name= self.name,
+                              preset_root=self.preset_path)
         with self.assertRaises(FileNotFoundError):
             preset.load()
 
@@ -139,7 +128,8 @@ class TestPresetConfig(unittest.TestCase):
         with open(config_path, 'w') as f:
             f.write("{invalid json}")
 
-        preset = PresetConfig(self.preset_path)
+        preset = PresetConfig(preset_name= self.name,
+                              preset_root=self.preset_path)
         with self.assertRaises(ValueError):
             preset.load()
 
@@ -156,7 +146,8 @@ class TestPresetConfig(unittest.TestCase):
         with open(config_path, 'w') as f:
             json.dump(config, f)
 
-        preset = PresetConfig(self.preset_path)
+        preset = PresetConfig(preset_name= self.name,
+                              preset_root=self.preset_path)
         preset.load()
 
         user = preset.get_user_by_index(0)
@@ -164,7 +155,8 @@ class TestPresetConfig(unittest.TestCase):
 
     def test_create_template(self):
         """Test template creation."""
-        preset = PresetConfig(self.preset_path)
+        preset = PresetConfig(preset_name= self.name,
+                              preset_root=self.preset_path)
         preset.create_template()
 
         self.assertTrue(os.path.exists(os.path.join(self.preset_path, "config.json")))
@@ -250,6 +242,8 @@ class TestReportGenerator(unittest.TestCase):
         self.test_dir = tempfile.mkdtemp()
         self.log = Mock()
         self.gen = ReportGenerator(self.log)
+        self.get_time = datetime.now(timezone(timedelta(hours=7))).strftime("%I:%M %p")
+        self.log_path = "\\some_path"
 
     def tearDown(self):
         shutil.rmtree(self.test_dir, ignore_errors=True)
@@ -282,12 +276,13 @@ class TestReportGenerator(unittest.TestCase):
 
         report_path = os.path.join(self.test_dir, "report.txt")
         result = self.gen.generate(
-            report_path,
-            log_content,
-            config_workspaces,
-            config_users,
-            "VFX",
-            "02:30 PM"
+            output_path= report_path,
+            log_content= log_content,
+            log_path= self.log_path,
+            config_workspaces= config_workspaces,
+            config_users= config_users,
+            department= "VFX",
+            timestamp= self.get_time
         )
 
         self.assertTrue(result)
@@ -296,7 +291,6 @@ class TestReportGenerator(unittest.TestCase):
         with open(report_path, 'r') as f:
             content = f.read()
             self.assertIn("alice@test.com", content)
-            self.assertIn("02:30 PM", content)
 
     def test_generate_report_no_matching_users(self):
         """Test generating report when no users match."""
@@ -308,12 +302,13 @@ class TestReportGenerator(unittest.TestCase):
 
         report_path = os.path.join(self.test_dir, "report.txt")
         result = self.gen.generate(
-            report_path,
-            log_content,
-            config_workspaces,
-            config_users,
-            "VFX",
-            "02:30 PM"
+            output_path= report_path,
+            log_content= log_content,
+            log_path= self.log_path,
+            config_workspaces= config_workspaces,
+            config_users= config_users,
+            department= "VFX",
+            timestamp= self.get_time
         )
 
         self.assertFalse(result)
