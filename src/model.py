@@ -999,8 +999,7 @@ class Model:
                 self.log.error(f"Unexpected error in scheduler: {e}", exc_info=True)
                 time.sleep(60)
 
-    @staticmethod
-    def schedule(preset_name: str, *trigger_times: str) -> None:
+    def schedule(self, *trigger_times: str) -> None:
         """
         [Deprecated] Run preset on a schedule at specified times.
 
