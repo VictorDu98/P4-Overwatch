@@ -35,6 +35,10 @@
 
 See the open issues for a full list of proposed features (and known issues).
 
+<!-- WHAT IS P4 Over Watch -->
+## What is a P4 Overwatch?
+Khi làm việc trong môi trường 3D outsource, ít nhiều bạn đã sử dụng hoặc nghe qua phần mềm Perforce(P4)- một phần mềm revision control cho phép chúng ta sync data dự án và gửi 3d asset. Perforce Visual Client(P4V) là phần mềm mà hầu như tất cả artist/TA/TL sử dụng hàng ngày và nó thật sự thân thiện với artist vì nó được thiết kế để cho người dùng phổ thông có thể học và sử dụng nó trong thời gian ngắn.
+Dù thế, bản chất của Perforce có một cơ chế lock file với file type đặc biệt (e.g: binaries,ueasset) để bảo vệ file khỏi tình huống file corruption.
 <!-- WHAT IS A PRESET -->
 ## What is a preset?
 
