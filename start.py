@@ -3,7 +3,6 @@ P4-Overwatch CLI Scheduler
 
 Automatically runs presets at specified times.
 
-Prerequisites:
 - Every preset must have a valid .p4tickets file (run preset once manually to generate)
 - If .p4tickets expires, the job will be skipped and error logged
 - To regenerate .p4tickets, delete the file and run the preset manually
@@ -15,8 +14,7 @@ Usage:
 import os
 import sys
 import tempfile
-from src.model import Model, PRESET_DIR
-from src.preset_validator import PresetValidator
+from src.model import Model, PRESET_DIR, PresetValidator
 from src.logger import setup_logger
 
 log = setup_logger("start", tempfile.gettempdir())
